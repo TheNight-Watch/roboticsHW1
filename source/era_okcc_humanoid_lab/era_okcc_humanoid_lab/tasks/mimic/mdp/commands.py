@@ -9,6 +9,7 @@ import math
 import os
 from collections.abc import Sequence
 from dataclasses import MISSING
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -60,6 +61,58 @@ class MotionLoader:
         return self._body_ang_vel_w[:, self._body_indexes]
 
 
+class MultiMotionLoader:
+    def __init__(self, motion_file: str, body_indexes: Sequence[int], device: str = "cpu"):
+        self.motion_files = self._resolve_motion_files(motion_file)
+        assert self.motion_files, f"No NPZ motion files found in: {motion_file}"
+        motions = [MotionLoader(str(path), body_indexes, device=device) for path in self.motion_files]
+        self.num_motions = len(motions)
+        self.lengths = torch.tensor([motion.time_step_total for motion in motions], dtype=torch.long, device=device)
+        self.time_step_total = int(self.lengths.max().item())
+        self.fps = motions[0].fps
+
+        self.joint_pos = self._pad([motion.joint_pos for motion in motions])
+        self.joint_vel = self._pad([motion.joint_vel for motion in motions])
+        self._body_pos_w = self._pad([motion.body_pos_w for motion in motions])
+        self._body_quat_w = self._pad([motion.body_quat_w for motion in motions])
+        self._body_lin_vel_w = self._pad([motion.body_lin_vel_w for motion in motions])
+        self._body_ang_vel_w = self._pad([motion.body_ang_vel_w for motion in motions])
+
+    @staticmethod
+    def _resolve_motion_files(motion_file: str) -> list[Path]:
+        path = Path(motion_file)
+        if path.is_dir():
+            return sorted(path.glob("*.npz"))
+        if "," in motion_file:
+            return [Path(item.strip()) for item in motion_file.split(",") if item.strip()]
+        return [path]
+
+    def _pad(self, tensors: list[torch.Tensor]) -> torch.Tensor:
+        shape = (self.num_motions, self.time_step_total, *tensors[0].shape[1:])
+        out = tensors[0].new_zeros(shape)
+        for motion_id, tensor in enumerate(tensors):
+            out[motion_id, : tensor.shape[0]] = tensor
+            if tensor.shape[0] < self.time_step_total:
+                out[motion_id, tensor.shape[0] :] = tensor[-1]
+        return out
+
+    @property
+    def body_pos_w(self) -> torch.Tensor:
+        return self._body_pos_w
+
+    @property
+    def body_quat_w(self) -> torch.Tensor:
+        return self._body_quat_w
+
+    @property
+    def body_lin_vel_w(self) -> torch.Tensor:
+        return self._body_lin_vel_w
+
+    @property
+    def body_ang_vel_w(self) -> torch.Tensor:
+        return self._body_ang_vel_w
+
+
 class MotionCommand(CommandTerm):
     cfg: MotionCommandCfg
 
@@ -72,7 +125,12 @@ class MotionCommand(CommandTerm):
         self.body_indexes, body_names_debug = self.robot.find_bodies(self.cfg.body_names, preserve_order=True)
         self.body_indexes = torch.tensor(self.body_indexes, dtype=torch.long, device=self.device)
 
-        self.motion = MotionLoader(self.cfg.motion_file, self.body_indexes, device=self.device)
+        self.motion = MultiMotionLoader(self.cfg.motion_file, self.body_indexes, device=self.device)
+        print(
+            f"[INFO] Loaded {self.motion.num_motions} motion(s): "
+            + ", ".join(path.name for path in self.motion.motion_files)
+        )
+        self.motion_ids = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.body_pos_relative_w = torch.zeros(self.num_envs, len(cfg.body_names), 3, device=self.device)
         self.body_quat_relative_w = torch.zeros(self.num_envs, len(cfg.body_names), 4, device=self.device)
@@ -121,43 +179,46 @@ class MotionCommand(CommandTerm):
 
     @property
     def joint_pos(self) -> torch.Tensor:
-        return self.motion.joint_pos[self.time_steps]
+        return self.motion.joint_pos[self.motion_ids, self.time_steps]
 
     @property
     def joint_vel(self) -> torch.Tensor:
-        return self.motion.joint_vel[self.time_steps]
+        return self.motion.joint_vel[self.motion_ids, self.time_steps]
 
     @property
     def body_pos_w(self) -> torch.Tensor:
-        return self.motion.body_pos_w[self.time_steps] + self._env.scene.env_origins[:, None, :]
+        return self.motion.body_pos_w[self.motion_ids, self.time_steps] + self._env.scene.env_origins[:, None, :]
 
     @property
     def body_quat_w(self) -> torch.Tensor:
-        return self.motion.body_quat_w[self.time_steps]
+        return self.motion.body_quat_w[self.motion_ids, self.time_steps]
 
     @property
     def body_lin_vel_w(self) -> torch.Tensor:
-        return self.motion.body_lin_vel_w[self.time_steps]
+        return self.motion.body_lin_vel_w[self.motion_ids, self.time_steps]
 
     @property
     def body_ang_vel_w(self) -> torch.Tensor:
-        return self.motion.body_ang_vel_w[self.time_steps]
+        return self.motion.body_ang_vel_w[self.motion_ids, self.time_steps]
 
     @property
     def anchor_pos_w(self) -> torch.Tensor:
-        return self.motion.body_pos_w[self.time_steps, self.motion_anchor_body_index] + self._env.scene.env_origins
+        return (
+            self.motion.body_pos_w[self.motion_ids, self.time_steps, self.motion_anchor_body_index]
+            + self._env.scene.env_origins
+        )
 
     @property
     def anchor_quat_w(self) -> torch.Tensor:
-        return self.motion.body_quat_w[self.time_steps, self.motion_anchor_body_index]
+        return self.motion.body_quat_w[self.motion_ids, self.time_steps, self.motion_anchor_body_index]
 
     @property
     def anchor_lin_vel_w(self) -> torch.Tensor:
-        return self.motion.body_lin_vel_w[self.time_steps, self.motion_anchor_body_index]
+        return self.motion.body_lin_vel_w[self.motion_ids, self.time_steps, self.motion_anchor_body_index]
 
     @property
     def anchor_ang_vel_w(self) -> torch.Tensor:
-        return self.motion.body_ang_vel_w[self.time_steps, self.motion_anchor_body_index]
+        return self.motion.body_ang_vel_w[self.motion_ids, self.time_steps, self.motion_anchor_body_index]
 
     @property
     def robot_joint_pos(self) -> torch.Tensor:
@@ -225,8 +286,9 @@ class MotionCommand(CommandTerm):
     def _adaptive_sampling(self, env_ids: Sequence[int]):
         episode_failed = self._env.termination_manager.terminated[env_ids]
         if torch.any(episode_failed):
+            motion_lengths = self.motion.lengths[self.motion_ids]
             current_bin_index = torch.clamp(
-                (self.time_steps * self.bin_count) // max(self.motion.time_step_total, 1), 0, self.bin_count - 1
+                (self.time_steps * self.bin_count) // torch.clamp(motion_lengths, min=1), 0, self.bin_count - 1
             )
             fail_bins = current_bin_index[env_ids][episode_failed]
             self._current_bin_failed[:] = torch.bincount(fail_bins, minlength=self.bin_count)
@@ -243,11 +305,13 @@ class MotionCommand(CommandTerm):
         sampling_probabilities = sampling_probabilities / sampling_probabilities.sum()
 
         sampled_bins = torch.multinomial(sampling_probabilities, len(env_ids), replacement=True)
+        self.motion_ids[env_ids] = torch.randint(self.motion.num_motions, (len(env_ids),), device=self.device)
+        motion_lengths = self.motion.lengths[self.motion_ids[env_ids]]
 
         self.time_steps[env_ids] = (
             (sampled_bins + sample_uniform(0.0, 1.0, (len(env_ids),), device=self.device))
             / self.bin_count
-            * (self.motion.time_step_total - 1)
+            * (motion_lengths - 1)
         ).long()
         # self.time_steps[env_ids] = (sampled_bins / self.bin_count * (self.motion.time_step_total - 1)).long()
 
@@ -305,7 +369,7 @@ class MotionCommand(CommandTerm):
 
     def _update_command(self):
         self.time_steps += 1
-        env_ids = torch.where(self.time_steps >= self.motion.time_step_total)[0]
+        env_ids = torch.where(self.time_steps >= self.motion.lengths[self.motion_ids])[0]
         self._resample_command(env_ids)
 
         anchor_pos_w_repeat = self.anchor_pos_w[:, None, :].repeat(1, len(self.cfg.body_names), 1)

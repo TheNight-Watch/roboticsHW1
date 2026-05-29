@@ -44,6 +44,8 @@ def add_rsl_rl_args(parser: argparse.ArgumentParser):
     arg_group.add_argument(
         "--wandb_path", type=str, default=None, help="Name of the logging project when using wandb or neptune."
     )
+    arg_group.add_argument("--learning_rate", type=float, default=None, help="Override PPO learning rate.")
+    arg_group.add_argument("--save_interval", type=int, default=None, help="Override checkpoint save interval.")
 
 
 def parse_rsl_rl_cfg(task_name: str, args_cli: argparse.Namespace) -> RslRlBaseRunnerCfg:
@@ -90,6 +92,10 @@ def update_rsl_rl_cfg(agent_cfg: RslRlBaseRunnerCfg, args_cli: argparse.Namespac
         agent_cfg.run_name = args_cli.run_name
     if args_cli.logger is not None:
         agent_cfg.logger = args_cli.logger
+    if getattr(args_cli, "learning_rate", None) is not None:
+        agent_cfg.algorithm.learning_rate = args_cli.learning_rate
+    if getattr(args_cli, "save_interval", None) is not None:
+        agent_cfg.save_interval = args_cli.save_interval
     if agent_cfg.logger in {"wandb", "neptune", "swanlab"} and args_cli.log_project_name:
         agent_cfg.wandb_project = args_cli.log_project_name
         agent_cfg.neptune_project = args_cli.log_project_name

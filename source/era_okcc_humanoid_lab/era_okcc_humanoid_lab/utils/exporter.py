@@ -35,13 +35,17 @@ class _OnnxMotionPolicyExporter(_OnnxPolicyExporter):
         super().__init__(actor_critic, normalizer, verbose)
         cmd: MotionCommand = env.command_manager.get_term("motion")
 
-        self.joint_pos = cmd.motion.joint_pos.to("cpu")
-        self.joint_vel = cmd.motion.joint_vel.to("cpu")
-        self.body_pos_w = cmd.motion.body_pos_w.to("cpu")
-        self.body_quat_w = cmd.motion.body_quat_w.to("cpu")
-        self.body_lin_vel_w = cmd.motion.body_lin_vel_w.to("cpu")
-        self.body_ang_vel_w = cmd.motion.body_ang_vel_w.to("cpu")
+        self.joint_pos = self._first_motion(cmd.motion.joint_pos).to("cpu")
+        self.joint_vel = self._first_motion(cmd.motion.joint_vel).to("cpu")
+        self.body_pos_w = self._first_motion(cmd.motion.body_pos_w).to("cpu")
+        self.body_quat_w = self._first_motion(cmd.motion.body_quat_w).to("cpu")
+        self.body_lin_vel_w = self._first_motion(cmd.motion.body_lin_vel_w).to("cpu")
+        self.body_ang_vel_w = self._first_motion(cmd.motion.body_ang_vel_w).to("cpu")
         self.time_step_total = self.joint_pos.shape[0]
+
+    @staticmethod
+    def _first_motion(tensor: torch.Tensor) -> torch.Tensor:
+        return tensor[0] if tensor.ndim >= 3 else tensor
 
     def forward(self, x, time_step):
         time_step_clamped = torch.clamp(time_step.long().squeeze(-1), max=self.time_step_total - 1)

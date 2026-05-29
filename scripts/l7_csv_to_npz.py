@@ -325,9 +325,9 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
             # # Always save locally
             # np.savez(args_cli.save_to, **log)
             # print(f"[INFO]: Motion saved to: {args_cli.save_to}")
-            output_filename = f"./motions/{args_cli.output_name}.npz"
             import os
 
+            output_filename = args_cli.save_to
             os.makedirs(os.path.dirname(output_filename), exist_ok=True)
 
             np.savez(output_filename, **log)
@@ -354,6 +354,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
                     print(f"[INFO]: Motion saved to wandb registry: {REGISTRY}/{COLLECTION}")
                 except Exception as e:
                     print(f"[WARN]: Skipping registry link: {e}")
+            break
 
 
 def main():

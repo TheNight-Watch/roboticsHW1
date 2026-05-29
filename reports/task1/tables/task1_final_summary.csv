@@ -1,0 +1,5 @@
+run,final_step,Train/mean_reward,Train/mean_episode_length,Metrics/motion/error_anchor_pos,Metrics/motion/error_anchor_rot,Metrics/motion/error_body_pos,Metrics/motion/error_joint_pos,Metrics/motion/error_joint_vel,Episode_Termination/ee_body_pos
+baseline_lr1e-3,150,0.678706,39.75,0.498411,0.613356,0.304671,4.17565,10.5942,0.99059
+low_lr5e-4,100,0.262708,17.6,0.268588,0.423991,0.223759,3.17504,11.8554,0.995611
+high_lr2e-3,100,-0.0562096,9.62,0.128742,0.25657,0.16672,2.24079,15.2905,0.999496
+task2_multi_lr1e-3,100,0.540173,23.23,0.32033,0.437158,0.239815,2.26234,10.8721,0.998489

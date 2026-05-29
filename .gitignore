@@ -44,6 +44,7 @@ docker/.container.cfg
 **/.neptune/*
 docker/artifacts/
 *.tmp
+reports/*.tar.gz
 
 # Doc Outputs
 **/docs/_build/*
@@ -75,5 +76,4 @@ tests/
 # TacSL sensor
 **/tactile_record/*
 **/gelsight_r15_data/*
-
 
